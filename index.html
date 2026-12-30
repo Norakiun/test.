@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Repuestos</title>
+<title>📦 Repuestos</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -348,6 +348,12 @@ function can(p){ const u=state.currentUser; if(!u) return false; return !!(PERMI
 
 const EMBEDDED = JSON.parse(document.getElementById('invData').textContent);
 const STATE_VERSION = 6;
+
+/* ══ Buzón de sugerencias · Web App independiente (Apps Script) ══
+   Dirección DIFERENTE a la del puente de Google Sheets: pega aquí la URL del Web App
+   del proyecto "Sugerencias.gs" (se despliega aparte, ver archivo Sugerencias.gs).
+   Mientras esté vacía, el botón "Enviar sugerencia" mantiene el respaldo local (.txt). */
+var SUGERENCIAS_URL = '';
 function seed(){
   const usuarios = [
     { id:uid(), nombre:'Administrador', usuario:'admin', password:'admin123', rol:'admin', email:'admin@parteo.com', estado:'Activo', creado:isoDays(-365) },
@@ -390,6 +396,14 @@ function syncItemToSheets(it, movimiento){
   if(movimiento) payload.movimiento=movimiento;
   try{ fetch(state.config.sheetsUrl,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)}).catch(function(){}); }catch(e){}
 }
+/* Buzón de sugerencias → Web App de Apps Script con dirección INDEPENDIENTE del puente
+   de Google Sheets (SUGERENCIAS_URL). Fire-and-forget (no-cors): mismo patrón que las sincronizaciones. */
+function registrarSugerenciaSheets(fecha, usuario, texto){
+  if(!SUGERENCIAS_URL) return false;
+  try{ fetch(SUGERENCIAS_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'registrar-sugerencia',fecha:fecha,usuario:usuario,texto:texto,origen:'sistema-web'})}).catch(function(){}); }catch(e){}
+  return true;
+}
+
 function sincronizarTodoSheets(){
   if(!state.config||!state.config.sheetsUrl){ toast('Configura primero la URL del Web App.','error'); return; }
   const url=state.config.sheetsUrl; const todos=state.movimientos.slice();
@@ -785,10 +799,14 @@ function bindEvents(){
       const hora=p2(now.getHours())+':'+p2(now.getMinutes());
       const fh=fecha+' '+hora;
       const usuario=state.currentUser?state.currentUser.usuario:'anónimo';
-      // Bloc de notas (.txt) con la sugerencia: se descarga para guardarla en el repositorio (GitHub)
-      const contenido='\ufeffSUGERENCIA — Sistema Repuestos\r\nFecha: '+fh+'\r\nUsuario: '+usuario+'\r\n\r\n------------------------------------------\r\n\r\n'+txt+'\r\n';
-      const blob=new Blob([contenido],{type:'text/plain;charset=utf-8'});
-      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='sugerencia-'+fecha+'-'+hora.replace(':','')+'.txt'; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+      // Envío al buzón de sugerencias: Web App independiente de Apps Script (dirección distinta a la del puente de Google Sheets)
+      const enviado=registrarSugerenciaSheets(fh,usuario,txt);
+      if(!enviado){
+        // Respaldo local mientras SUGERENCIAS_URL esté vacía: la sugerencia se descarga como bloc de notas (.txt)
+        const contenido='\ufeffSUGERENCIA — Sistema Repuestos\r\nFecha: '+fh+'\r\nUsuario: '+usuario+'\r\n\r\n------------------------------------------\r\n\r\n'+txt+'\r\n';
+        const blob=new Blob([contenido],{type:'text/plain;charset=utf-8'});
+        const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='sugerencia-'+fecha+'-'+hora.replace(':','')+'.txt'; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+      }
       if(t){ t.value=''; }
       const th=document.getElementById('sugThanks'); if(th){ th.textContent='Gracias por la sugerencia'; setTimeout(function(){ const el=document.getElementById('sugThanks'); if(el) el.textContent=''; },4000); }
       return;
